@@ -119,12 +119,12 @@ All protocol filtering is done against this list. Adding a stablecoin = one-line
 - **Discovery**: index `CreateMarket(id, marketParams)` events; every market is persisted to the `market` table with its `loan_token`, `collateral_token`, `oracle`, `irm`, and `lltv`.
 - **Filter**: snapshots are only written for markets where `loan_token ∈ stablecoin allowlist`. Collateral asset is unconstrained (ETH, wstETH, WBTC, etc., are all valid collaterals for stablecoin yield).
 - **No top-N ranking**: all stablecoin-loan markets are indexed regardless of TVL.
-- **Event indexed**: `AccrueInterest(id, prevBorrowRate, interest, feeShares)` — emitted whenever a market accrues interest (i.e., on every user interaction).
+- **Event indexed**: `AccrueInterest(id, prevBorrowRate, interest, feeShares)` — emitted whenever a market accrues interest (i.e., on every user interaction). The ABI names the rate field `prevBorrowRate`; despite the name, this is the per-second rate returned by the IRM *for* the accrual period just applied (it is "previous" only in the sense that it was fetched before the market state was updated within the same transaction). No additional call is needed to get a "current" rate — `prevBorrowRate` is the value to annualize.
 - **APY computation**:
-  - Decode `borrowRate` from the event (WAD, per-second compounded, scaled by `1e18`).
-  - One additional `context.client.readContract` call to `Morpho.market(id)` at the event's block for `totalSupplyAssets`, `totalBorrowAssets`, `fee`.
+  - Read `prevBorrowRate` from the event (WAD, per-second compounded, scaled by `1e18`).
+  - One additional `context.client.readContract` call to `Morpho.market(id)` at the event's block for `totalSupplyAssets`, `totalBorrowAssets`, `fee`. Note: the returned values reflect *post-accrual* state (the interest from this event has already been applied), which is the correct basis for forward-looking APY.
   - `utilization = totalBorrowAssets / totalSupplyAssets`.
-  - `borrow_apy = ((1 + borrowRate / 1e18) ** SECONDS_PER_YEAR) − 1`.
+  - `borrow_apy = ((1 + prevBorrowRate / 1e18) ** SECONDS_PER_YEAR) − 1`.
   - `supply_apy = borrow_apy × utilization × (1 − fee / 1e18)`.
 - **Zero-TVL handling**: if `totalSupplyAssets == 0`, skip the row entirely. Utilization is undefined and the market has no active yield to record.
 - **Snapshot**: one row per `AccrueInterest` event for stablecoin-loan markets with non-zero TVL, `source = 'event'`.
@@ -132,6 +132,7 @@ All protocol filtering is done against this list. Adding a stablecoin = one-line
 ### 4.4 Maple v2
 
 - **Pool discovery**: static list in `config/maple-pools.ts`. Maple does not expose a `PoolCreated`-style event on `MapleGlobals` in a form Ponder can index cleanly; static curation is the pragmatic MVP choice. Adding a pool = one-line config edit + redeploy.
+  - **Seeding the initial list**: populate from Maple's documentation (currently `maplefinance.gitbook.io`) or their subgraph during implementation. At least "Cash Management USDC" and "Blue Chip Secured USDC" should be included; validate each pool is v2 (not deprecated v1) before adding.
 - **Pool stack per entry**: `Pool` (ERC4626-like), `PoolManager`, `LoanManager`.
 - **Events indexed** (per pool):
   - `Pool.Deposit`, `Pool.Withdraw` — TVL anchoring.
@@ -150,12 +151,17 @@ All protocol filtering is done against this list. Adding a stablecoin = one-line
 | Protocol | Scope | Trigger | Supply APY | Borrow APY |
 |---|---|---|---|---|
 | AAVE v3 | Reserves in stablecoin allowlist | `ReserveDataUpdated` event | from `liquidityRate` | from `variableBorrowRate` |
-| Morpho Blue | All markets where `loan_token ∈ allowlist` with `totalSupplyAssets > 0` | `AccrueInterest` event + per-event state read | `borrowApy × utilization × (1 − fee)` | from event `borrowRate` |
+| Morpho Blue | All markets where `loan_token ∈ allowlist` with `totalSupplyAssets > 0` | `AccrueInterest` event + per-event state read | `borrowApy × utilization × (1 − fee)` | from event `prevBorrowRate` |
 | Maple v2 | Static list of active USDC-denominated pools | Every 50 blocks + pool events | `issuanceRate / totalAssets` (projected) with realized in sidecar column | `NULL` |
 
 ## 5. Schema
 
-Defined in `ponder.schema.ts` via Drizzle. Four tables; intentionally denormalized where it enables fast cross-protocol queries.
+Defined in `ponder.schema.ts` using Ponder's `onchainTable` builder (which maps to Drizzle + Postgres). Types below use Ponder's native column primitives (`t.bigint()`, `t.hex()`, `t.text()`, `t.integer()`, `t.boolean()`, `t.real()`). Two type conventions:
+
+- **Timestamps**: stored as `bigint` holding **Unix seconds**, matching Ponder conventions. Downstream SQL consumers can convert with `to_timestamp(block_timestamp)`.
+- **Large integer on-chain values** (ray/WAD rates, `totalSupplyAssets`, etc.): stored as `bigint` (Ponder's `t.bigint()` transparently handles uint256 values as Postgres text).
+- **Derived APY decimal values** (range `[0, ~2]`): stored as `real` (double precision). ~15 significant decimal digits is ample for APY; avoids the Drizzle `numeric(precision, scale)` escape hatch and keeps the schema inside Ponder's standard builder.
+- **Enums**: Ponder does not expose Postgres native enums via `onchainTable`. Stored as `text` with a code-level union type. Handlers validate on write.
 
 ### 5.1 `stablecoin` — reference data
 
@@ -163,50 +169,50 @@ Defined in `ponder.schema.ts` via Drizzle. Four tables; intentionally denormaliz
 |---|---|---|
 | address | `hex` | PK |
 | symbol | `text` | e.g., 'USDC' |
-| decimals | `int` | |
+| decimals | `integer` | |
 
 ### 5.2 `market` — reference data
 
 | Column | Type | Notes |
 |---|---|---|
 | id | `text` | PK, `<protocol>:<natural-id>` |
-| protocol | `enum` | `'aave-v3' \| 'morpho-blue' \| 'maple-v2'` |
-| chain_id | `int` | pinned to `1` for MVP, kept for future |
+| protocol | `text` | `'aave-v3' \| 'morpho-blue' \| 'maple-v2'` (validated in code) |
+| chain_id | `integer` | pinned to `1` for MVP, kept for future |
 | aave_reserve | `hex \| null` | AAVE underlying asset |
 | morpho_market_id | `hex \| null` | Morpho Blue market id (bytes32) |
 | maple_pool | `hex \| null` | Maple pool address |
-| loan_asset | `hex` | stablecoin address (FK-like to `stablecoin.address`) |
+| loan_asset | `hex` | stablecoin address (logical FK to `stablecoin.address`) |
 | collateral_asset | `hex \| null` | Morpho only |
 | irm | `hex \| null` | Morpho |
-| lltv | `numeric \| null` | Morpho |
+| lltv | `bigint \| null` | Morpho, raw on-chain value (WAD-scaled) |
 | is_stablecoin | `boolean` | AAVE convenience flag |
 | created_block | `bigint` | |
-| created_at | `timestamptz` | |
+| created_at | `bigint` | Unix seconds |
 
 ### 5.3 `apy_snapshot` — core time series
 
 | Column | Type | Notes |
 |---|---|---|
 | id | `text` | PK, `<market_id>:<block>:<log_index>` for events, `<market_id>:<block>:periodic` for periodic |
-| market_id | `text` | FK → `market.id` |
-| protocol | `enum` | denormalized for fast filters |
-| chain_id | `int` | |
+| market_id | `text` | logical FK → `market.id` |
+| protocol | `text` | denormalized for fast filters |
+| chain_id | `integer` | |
 | block_number | `bigint` | |
-| block_timestamp | `timestamptz` | |
-| supply_apy | `numeric(30,18) \| null` | decimal APY, e.g., `0.0534` = 5.34% |
-| borrow_apy | `numeric(30,18) \| null` | |
-| utilization | `numeric(30,18) \| null` | Morpho / AAVE |
-| total_supply_assets | `numeric \| null` | Morpho (in `loan_asset` units) |
-| total_borrow_assets | `numeric \| null` | Morpho |
-| fee | `numeric \| null` | Morpho |
-| liquidity_rate_ray | `numeric \| null` | AAVE raw, for audit |
-| variable_borrow_rate_ray | `numeric \| null` | AAVE raw, for audit |
-| issuance_rate | `numeric \| null` | Maple |
-| share_price | `numeric \| null` | Maple |
-| supply_apy_realized | `numeric(30,18) \| null` | Maple only; share-price delta |
-| source | `enum` | `'event' \| 'periodic'` |
+| block_timestamp | `bigint` | Unix seconds |
+| supply_apy | `real \| null` | decimal APY, e.g., `0.0534` = 5.34% |
+| borrow_apy | `real \| null` | decimal APY |
+| utilization | `real \| null` | Morpho / AAVE, `[0, 1]` |
+| total_supply_assets | `bigint \| null` | Morpho (raw, in `loan_asset` base units) |
+| total_borrow_assets | `bigint \| null` | Morpho (raw) |
+| fee | `bigint \| null` | Morpho (WAD-scaled raw) |
+| liquidity_rate_ray | `bigint \| null` | AAVE raw, for audit |
+| variable_borrow_rate_ray | `bigint \| null` | AAVE raw, for audit |
+| issuance_rate | `bigint \| null` | Maple raw |
+| share_price | `real \| null` | Maple, derived `totalAssets / totalSupply` |
+| supply_apy_realized | `real \| null` | Maple only; annualized share-price delta |
+| source | `text` | `'event' \| 'periodic'` |
 | tx_hash | `hex \| null` | null for periodic |
-| log_index | `int \| null` | null for periodic |
+| log_index | `integer \| null` | null for periodic |
 
 **Indexes**:
 - `(market_id, block_number DESC)` — latest-per-market (use case B).
@@ -219,6 +225,8 @@ Ponder manages its own indexing-state tables (cursor, reorg journal). Not modele
 
 ### 5.5 Headline queries
 
+`block_timestamp` is stored as `bigint` (Unix seconds); queries wrap it in `to_timestamp(...)` when a `timestamptz` is needed.
+
 - **Use case B (live)**:
   ```sql
   SELECT DISTINCT ON (market_id) market_id, supply_apy, borrow_apy, block_timestamp
@@ -228,13 +236,13 @@ Ponder manages its own indexing-state tables (cursor, reorg journal). Not modele
 
 - **Use case A (historical, cross-protocol)**:
   ```sql
-  SELECT date_trunc('hour', block_timestamp) AS hour,
+  SELECT date_trunc('hour', to_timestamp(apy_snapshot.block_timestamp)) AS hour,
          market.protocol,
-         AVG(supply_apy) AS avg_supply_apy
+         AVG(apy_snapshot.supply_apy) AS avg_supply_apy
   FROM apy_snapshot
-  JOIN market USING (market_id)
+  JOIN market ON market.id = apy_snapshot.market_id
   WHERE market.loan_asset = '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48'  -- USDC
-    AND block_timestamp > now() - interval '30 days'
+    AND apy_snapshot.block_timestamp > extract(epoch FROM now() - interval '30 days')
   GROUP BY 1, 2
   ORDER BY 1, 2;
   ```
@@ -293,7 +301,7 @@ APY math functions:
 - `morphoBorrowApy(borrow_rate_wad) → decimal APY`
 - `mapleProjectedApy(issuance_rate, total_assets) → decimal APY`
 
-**Golden-value tests**: for each protocol, pick 3–5 known historical events (real tx hashes on mainnet); hardcode inputs; assert computed APY matches what the protocol's official UI showed at that block (sourced manually once during development).
+**Golden-value tests**: for each protocol, pick 3–5 known historical events (real tx hashes on mainnet); hardcode inputs; assert computed APY matches **the value derived from on-chain math** (applying the spec's formulas to the raw on-chain inputs, re-computed independently) rather than scraped from a protocol UI. Protocol UIs may display post-fee, post-incentive, or otherwise adjusted rates that diverge from the raw-rate math; anchoring to on-chain math avoids false negatives.
 
 ### 8.2 Handler integration tests (Ponder's test runner)
 
