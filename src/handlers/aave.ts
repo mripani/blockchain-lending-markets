@@ -4,8 +4,7 @@
 
 import { ponder } from "ponder:registry";
 import { stablecoin, market, apySnapshot } from "ponder:schema";
-import { AavePoolDataProviderAbi } from "../../abis/AavePoolDataProvider.js";
-import { AAVE_V3 } from "../../config/addresses.js";
+import { STABLECOINS } from "../../config/stablecoins.js";
 import {
   seedAaveReserves,
   handleReserveDataUpdated,
@@ -13,7 +12,6 @@ import {
   type MarketRow,
   type SnapshotRow,
 } from "./aave-logic.js";
-import { withRetry } from "../lib/retry.js";
 
 // Adapt Ponder's db API to our AaveDb interface.
 // Ponder's `onConflictDoUpdate(updateObject | (row) => updateObject)` takes
@@ -38,15 +36,16 @@ function makeDb(context: any): AaveDb {
 }
 
 ponder.on("AavePool:setup", async ({ context }) => {
-  const reserves = await withRetry(() =>
-    context.client.readContract({
-      abi: AavePoolDataProviderAbi,
-      address: AAVE_V3.POOL_DATA_PROVIDER,
-      functionName: "getAllReservesTokens",
-    }),
-  );
+  // Seed market entries from the stablecoin allowlist directly instead of
+  // calling PoolDataProvider.getAllReservesTokens() — avoids fragile dependency
+  // on a periphery contract address that may change across AAVE v3 upgrades.
+  // Non-AAVE stablecoins simply won't receive ReserveDataUpdated events.
+  const reserves = STABLECOINS.map((s) => ({
+    symbol: s.symbol,
+    tokenAddress: s.address,
+  }));
   const block = await context.client.getBlock({ blockTag: "latest" });
-  await seedAaveReserves(makeDb(context), reserves as any[], {
+  await seedAaveReserves(makeDb(context), reserves, {
     blockNumber: block.number ?? 0n,
     blockTimestamp: block.timestamp,
   });
