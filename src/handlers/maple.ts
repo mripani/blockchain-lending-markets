@@ -144,13 +144,21 @@ for (const pool of MAPLE_POOLS) {
 
 ponder.on("MaplePeriodic:block" as any, async ({ event, context }: any) => {
   for (const pool of MAPLE_POOLS) {
-    await handleMapleSnapshot(makeDb(context, pool), {
-      pool,
-      blockNumber: event.block.number,
-      blockTimestamp: event.block.timestamp,
-      source: "periodic",
-      txHash: null,
-      logIndex: null,
-    });
+    // Skip pools deployed after this block — contract doesn't exist yet.
+    if (Number(event.block.number) < pool.startBlock) continue;
+    try {
+      await handleMapleSnapshot(makeDb(context, pool), {
+        pool,
+        blockNumber: event.block.number,
+        blockTimestamp: event.block.timestamp,
+        source: "periodic",
+        txHash: null,
+        logIndex: null,
+      });
+    } catch (err) {
+      // Pool may not exist at this block (e.g., during backfill before
+      // deployment). Log and continue to next pool.
+      console.warn(`Maple periodic: skipping ${pool.name} at block ${event.block.number}:`, (err as Error).message);
+    }
   }
 });
