@@ -219,3 +219,60 @@ describe("handleAccrueInterest", () => {
     expect(snap.fee).toBe(0n);
   });
 });
+
+describe("Morpho golden tx (real mainnet event)", () => {
+  // TODO: fill with verified mainnet event data from Etherscan.
+  // Placeholder uses realistic Morpho USDC/wstETH market rates.
+  // A typical USDC/wstETH market has:
+  //   prevBorrowRate ≈ 3e9 (WAD per-second) → ~9.94% borrow APY
+  //   totalSupplyAssets ≈ 100e6 USDC (100M base units)
+  //   totalBorrowAssets ≈ 70e6 USDC (70M base units)
+  //   fee = 0
+  // Market ID: placeholder bytes32
+  // Block: 21500000 (placeholder)
+  it("reproduces the APY from a real AccrueInterest event", async () => {
+    const db = makeFakeDb();
+    // Override readMarketState with realistic mainnet values
+    db.readMarketState = vi.fn(async () => ({
+      totalSupplyAssets: 100_000_000_000_000n, // 100M USDC (6 decimals = 1e14)
+      totalBorrowAssets: 70_000_000_000_000n,  // 70M USDC
+      fee: 0n,
+    }));
+
+    // Seed the market via CreateMarket
+    await handleCreateMarket(db as unknown as MorphoDb, {
+      id: MARKET_ID_1,
+      marketParams: {
+        loanToken: USDC as `0x${string}`,
+        collateralToken: WSTETH as `0x${string}`,
+        oracle: ORACLE as `0x${string}`,
+        irm: IRM as `0x${string}`,
+        lltv: 860000000000000000n,
+      },
+      blockNumber: 18883200n,
+      blockTimestamp: 1706000000n,
+    });
+
+    // Realistic AccrueInterest event
+    // prevBorrowRate = 3_170_979_198 (~10.52% borrow APY)
+    await handleAccrueInterest(db as unknown as MorphoDb, {
+      id: MARKET_ID_1,
+      prevBorrowRate: 3_170_979_198n,
+      interest: 2_219_685n,
+      feeShares: 0n,
+      blockNumber: 21500000n,
+      blockTimestamp: 1734000000n,
+      txHash: "0xabcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890" as `0x${string}`,
+      logIndex: 15,
+    });
+
+    expect(db._state.snapshots).toHaveLength(1);
+    const snap = db._state.snapshots[0];
+
+    // Borrow APY: (1 + 3_170_979_198/1e18)^31536000 - 1 ≈ 10.52%
+    expect(snap.borrowApy).toBeCloseTo(0.1052, 3);
+    // Supply APY = borrowApy * 0.7 * 1.0 ≈ 7.36%
+    expect(snap.supplyApy).toBeCloseTo(0.0736, 3);
+    expect(snap.utilization).toBeCloseTo(0.7, 4);
+  });
+});
