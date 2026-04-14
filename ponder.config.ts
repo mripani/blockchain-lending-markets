@@ -50,7 +50,7 @@ export default createConfig({
       network: "mainnet",
       abi: MorphoBlueAbi,
       address: MORPHO_BLUE.SINGLETON,
-      startBlock: 18883124, // Morpho Blue genesis
+      startBlock: LIVE_BACKFILL_BLOCK, // Discovery handled on-the-fly via idToMarketParams in handler
       filter: { event: "CreateMarket" },
     },
     // Morpho Blue live: AccrueInterest events in the live window only.
