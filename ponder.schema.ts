@@ -6,6 +6,12 @@
 
 import { onchainTable, index } from "ponder";
 
+export const maplePoolState = onchainTable("maple_pool_state", (t) => ({
+  marketId: t.text().primaryKey(),
+  lastBlockTimestamp: t.bigint().notNull(),
+  lastSharePrice: t.real(),
+}));
+
 export const stablecoin = onchainTable("stablecoin", (t) => ({
   address: t.hex().primaryKey(),
   symbol: t.text().notNull(),

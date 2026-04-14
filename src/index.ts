@@ -4,4 +4,4 @@
 
 import "./handlers/aave.js";
 import "./handlers/morpho.js";
-// Maple handler is added in a later chunk.
+import "./handlers/maple.js";
