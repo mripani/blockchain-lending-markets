@@ -3,4 +3,5 @@
 // Ponder scans this file on `ponder start` / `ponder dev`.
 
 import "./handlers/aave.js";
-// Morpho and Maple handlers are added in later chunks.
+import "./handlers/morpho.js";
+// Maple handler is added in a later chunk.
