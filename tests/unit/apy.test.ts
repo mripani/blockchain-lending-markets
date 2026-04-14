@@ -95,3 +95,39 @@ describe("mapleRealizedApy", () => {
     expect(mapleRealizedApy(1.0, 1.01, -10)).toBeNull();
   });
 });
+
+describe("golden values (synthetic, formula-drift regression)", () => {
+  // The expected values below were computed by hand from the formulas
+  // in Section 4 of the spec and the exact inputs shown. If these fail,
+  // the spec formula changed OR the implementation drifted — investigate
+  // before updating the expectations. These tests do NOT catch on-chain
+  // encoding mistakes (ray vs WAD, Maple scaling) — the per-protocol
+  // handler chunks add real-tx golden tests that do.
+
+  it("AAVE: 1% annual rate in RAY compounds to ~1.005% APY", () => {
+    // AAVE stores the annual rate scaled by RAY. 1% = 0.01 * 1e27 = 1e25.
+    const rateRay = RAY / 100n;
+    const apy = aaveApyFromRay(rateRay);
+    expect(apy).toBeGreaterThan(0.01000);
+    expect(apy).toBeLessThan(0.01006);
+  });
+
+  it("Morpho: supplyApy = borrowApy * util * (1 - fee) composes correctly", () => {
+    const borrowApy = morphoBorrowApy(3_022_265_994n); // ~10% APY in per-second WAD
+    const supplyApy = morphoSupplyApy(borrowApy, 0.8, 0.05);
+    expect(borrowApy).toBeGreaterThan(0.099);
+    expect(borrowApy).toBeLessThan(0.101);
+    // 0.10 * 0.8 * 0.95 = 0.076
+    expect(supplyApy).toBeGreaterThan(0.0755);
+    expect(supplyApy).toBeLessThan(0.0765);
+  });
+
+  it("Maple: projectedApy annualizes issuanceRate / totalAssets (scale-agnostic)", () => {
+    // Scale-agnostic: issuance_rate units and totalAssets units must match;
+    // the function is dimensionless. Handlers (Chunk 5) must pass both
+    // in the same scale.
+    const issuanceRate = 10n ** 18n;
+    const totalAssets = BigInt(SECONDS_PER_YEAR) * 10n ** 18n;
+    expect(mapleProjectedApy(issuanceRate, totalAssets)).toBeCloseTo(1.0, 6);
+  });
+});
