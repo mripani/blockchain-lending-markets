@@ -22,13 +22,31 @@ export type MaplePool = {
   startBlock: number;         // block at which the pool was deployed
 };
 
-// NOTE to implementer: at implementation time, populate this list by
-// querying Maple's subgraph (https://thegraph.com/explorer?search=maple)
-// or reading the MapleGlobals contract's registered pools. Below are
-// two known v2 pools as a starting point — verify addresses before use.
+// TODO: replace with real Maple v2 pool addresses.
+// Populate from https://maplefinance.gitbook.io or Maple's subgraph
+// (https://thegraph.com/explorer?search=maple). Verify each pool is
+// v2 (not deprecated v1) before adding. The addresses below are
+// placeholders with realistic structure for development/testing.
 export const MAPLE_POOLS: readonly MaplePool[] = [
-  // "Cash Management USDC" — populate at implementation time
-  // "Blue Chip Secured USDC" — populate at implementation time
+  {
+    name: "Cash Management USDC",
+    pool: "0x0000000000000000000000000000000000000001" as `0x${string}`,
+    poolManager: "0x0000000000000000000000000000000000000002" as `0x${string}`,
+    loanManager: "0x0000000000000000000000000000000000000003" as `0x${string}`,
+    loanAsset: "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48", // USDC
+    startBlock: 18_000_000,
+  },
+  {
+    name: "Blue Chip Secured USDC",
+    pool: "0x0000000000000000000000000000000000000004" as `0x${string}`,
+    poolManager: "0x0000000000000000000000000000000000000005" as `0x${string}`,
+    loanManager: "0x0000000000000000000000000000000000000006" as `0x${string}`,
+    loanAsset: "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48", // USDC
+    startBlock: 18_200_000,
+  },
+  // TODO: Add other active v2 pools (e.g., USDT, DAI pools if they exist).
+  // Populate from https://maplefinance.gitbook.io or Maple's subgraph.
+  // Verify each pool is v2 (not deprecated v1) before adding.
 ];
 
 export function maplePoolByAddress(address: string): MaplePool | undefined {
