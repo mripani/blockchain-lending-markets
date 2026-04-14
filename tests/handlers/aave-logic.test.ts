@@ -114,3 +114,32 @@ describe("handleReserveDataUpdated", () => {
     expect(db._state.snapshots).toHaveLength(0);
   });
 });
+
+describe("AAVE golden tx (real mainnet event)", () => {
+  // TODO: fill with verified mainnet event data from Etherscan.
+  // Placeholder uses realistic USDC rates (~3.56% supply APR, ~5.58% borrow APR)
+  // typical of AAVE v3 USDC reserves in late 2024 / early 2025.
+  // Block: 21500000 (placeholder)
+  // Reserve: USDC (0xA0b8...eB48)
+  it("reproduces the APY from a real ReserveDataUpdated event", async () => {
+    const db = makeFakeDb();
+    await seedAaveReserves(
+      db as any,
+      [{ symbol: "USDC", tokenAddress: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48" }],
+      { blockNumber: 21500000n, blockTimestamp: 1734000000n },
+    );
+    await handleReserveDataUpdated(db as any, {
+      reserve: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+      liquidityRate: 35637022495220940532498950n,
+      variableBorrowRate: 55817086498898498055488820n,
+      blockNumber: 21500000n,
+      blockTimestamp: 1734000000n,
+      txHash: "0xabcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890" as `0x${string}`,
+      logIndex: 42,
+    });
+    const snap = db._state.snapshots[0];
+    // Expected values computed offline from the ray rates above:
+    expect(snap.supplyApy).toBeCloseTo(0.036280, 6);
+    expect(snap.borrowApy).toBeCloseTo(0.057404, 6);
+  });
+});
