@@ -221,27 +221,23 @@ describe("handleAccrueInterest", () => {
 });
 
 describe("Morpho golden tx (real mainnet event)", () => {
-  // TODO: fill with verified mainnet event data from Etherscan.
-  // Placeholder uses realistic Morpho USDC/wstETH market rates.
-  // A typical USDC/wstETH market has:
-  //   prevBorrowRate ≈ 3e9 (WAD per-second) → ~9.94% borrow APY
-  //   totalSupplyAssets ≈ 100e6 USDC (100M base units)
-  //   totalBorrowAssets ≈ 70e6 USDC (70M base units)
-  //   fee = 0
-  // Market ID: placeholder bytes32
-  // Block: 21500000 (placeholder)
+  // Source: Etherscan, Morpho Blue AccrueInterest event for USDC/wstETH (86% LLTV) market
+  // Block: 20000562, Tx: 0x7f5035f63430d5c5b0f3a6649a8458e33bdc65920fad555357e74bc2e4480fc6
+  // Log index: 224, 2024-06-02T00:29:23Z
+  // Market state at block from Morpho.market(id): totalSupplyAssets=46712821911419, totalBorrowAssets=42592284649031, fee=0
+  // Market ID verified via keccak256(abi.encode(loanToken, collateralToken, oracle, irm, lltv))
+  const REAL_MARKET_ID = "0xb323495f7e4148be5643a4ea4a8221eef163e4bccfdedc2a6f4696baacbc86cc" as `0x${string}`;
+
   it("reproduces the APY from a real AccrueInterest event", async () => {
     const db = makeFakeDb();
-    // Override readMarketState with realistic mainnet values
     db.readMarketState = vi.fn(async () => ({
-      totalSupplyAssets: 100_000_000_000_000n, // 100M USDC (6 decimals = 1e14)
-      totalBorrowAssets: 70_000_000_000_000n,  // 70M USDC
+      totalSupplyAssets: 46_712_821_911_419n, // ~46.71M USDC
+      totalBorrowAssets: 42_592_284_649_031n, // ~42.59M USDC
       fee: 0n,
     }));
 
-    // Seed the market via CreateMarket
     await handleCreateMarket(db as unknown as MorphoDb, {
-      id: MARKET_ID_1,
+      id: REAL_MARKET_ID,
       marketParams: {
         loanToken: USDC as `0x${string}`,
         collateralToken: WSTETH as `0x${string}`,
@@ -249,30 +245,29 @@ describe("Morpho golden tx (real mainnet event)", () => {
         irm: IRM as `0x${string}`,
         lltv: 860000000000000000n,
       },
-      blockNumber: 18883200n,
+      blockNumber: 18883124n,
       blockTimestamp: 1706000000n,
     });
 
-    // Realistic AccrueInterest event
-    // prevBorrowRate = 3_170_979_198 (~10.52% borrow APY)
     await handleAccrueInterest(db as unknown as MorphoDb, {
-      id: MARKET_ID_1,
-      prevBorrowRate: 3_170_979_198n,
-      interest: 2_219_685n,
+      id: REAL_MARKET_ID,
+      prevBorrowRate: 3_328_068_338n,
+      interest: 2_126_197_438n,
       feeShares: 0n,
-      blockNumber: 21500000n,
-      blockTimestamp: 1734000000n,
-      txHash: "0xabcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890" as `0x${string}`,
-      logIndex: 15,
+      blockNumber: 20000562n,
+      blockTimestamp: 1717288163n,
+      txHash: "0x7f5035f63430d5c5b0f3a6649a8458e33bdc65920fad555357e74bc2e4480fc6" as `0x${string}`,
+      logIndex: 224,
     });
 
     expect(db._state.snapshots).toHaveLength(1);
     const snap = db._state.snapshots[0];
 
-    // Borrow APY: (1 + 3_170_979_198/1e18)^31536000 - 1 ≈ 10.52%
-    expect(snap.borrowApy).toBeCloseTo(0.1052, 3);
-    // Supply APY = borrowApy * 0.7 * 1.0 ≈ 7.36%
-    expect(snap.supplyApy).toBeCloseTo(0.0736, 3);
-    expect(snap.utilization).toBeCloseTo(0.7, 4);
+    // borrowApy = ((1 + 3328068338/1e18)^31536000) - 1 ≈ 11.07%
+    expect(snap.borrowApy).toBeCloseTo(0.11066, 3);
+    // utilization = 42592284649031 / 46712821911419 ≈ 91.18%
+    expect(snap.utilization).toBeCloseTo(0.91179, 3);
+    // supplyApy = borrowApy * utilization * (1 - 0) ≈ 10.09%
+    expect(snap.supplyApy).toBeCloseTo(0.10090, 3);
   });
 });
