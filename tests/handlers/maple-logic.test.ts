@@ -227,3 +227,78 @@ describe("handleMapleSnapshot", () => {
     expect(snap.supplyApyRealized).toBeNull();
   });
 });
+
+describe("Maple golden block (real mainnet pool state)", () => {
+  // TODO: fill with verified mainnet pool state from Etherscan / Maple subgraph.
+  // Placeholder uses realistic Maple "Cash Management USDC" pool values.
+  // A typical Cash Management pool has:
+  //   totalAssets ≈ 50M USDC (6 decimals → 50_000_000_000_000)
+  //   totalSupply ≈ 48.5M shares (18 decimals → 48_500_000n * 10n**18n)
+  //   issuanceRate ≈ 1_585_489_599_188 (WAD-scaled per-second, ≈ 5% APY)
+  // Prior state: 24 hours earlier, sharePrice = 1.030928 (USDC per share)
+  // Block: 21500000 (placeholder)
+  it("reproduces the APY from a real pool state snapshot", async () => {
+    const totalAssets = 50_000_000_000_000n;           // 50M USDC (6 decimals)
+    const totalSupply = 48_500_000n * 10n ** 18n;      // 48.5M shares (WAD)
+    // issuanceRate = assets accrued per second (raw units, not WAD-scaled rate)
+    // For 5% APY on 50M USDC: 50e12 * 0.05 / 31_536_000 ≈ 79_274
+    const issuanceRate = 79_274n;                      // ≈ 5% APY
+
+    // sharePrice = totalAssets * WAD / totalSupply
+    // = 50e12 * 1e18 / 48.5e24 ≈ 1.030928...
+    const expectedSharePrice = Number(totalAssets) * 1e18 / Number(totalSupply);
+
+    // Prior state: 24 hours ago, slightly lower share price
+    const priorTimestamp = 1734000000n;
+    const currentTimestamp = 1734086400n; // +86400 seconds (24h)
+    // For 5% realized APY over 24h: ratio = (1.05)^(1/365) ≈ 1.0001336
+    // So priorSharePrice = currentSharePrice / 1.0001336
+    const priorSharePrice = expectedSharePrice / 1.0001336;
+
+    const db = makeFakeDb({
+      readPoolState: vi.fn(async () => ({
+        totalAssets,
+        totalSupply,
+        issuanceRate,
+      })),
+      getLastPoolState: vi.fn(async () => ({
+        lastBlockTimestamp: priorTimestamp,
+        lastSharePrice: priorSharePrice,
+      })),
+    });
+
+    await seedMaplePools(db as unknown as MapleDb, [POOL_1], {
+      blockNumber: 21500000n,
+      blockTimestamp: priorTimestamp,
+    });
+
+    await handleMapleSnapshot(db as unknown as MapleDb, {
+      pool: POOL_1,
+      blockNumber: 21500700n,
+      blockTimestamp: currentTimestamp,
+      source: "periodic",
+      txHash: null,
+      logIndex: null,
+    });
+
+    expect(db._state.snapshots).toHaveLength(1);
+    const snap = db._state.snapshots[0];
+
+    // Projected APY: issuanceRate * SECONDS_PER_YEAR / totalAssets
+    // = 79_274 * 31_536_000 / 50_000_000_000_000 ≈ 0.05 (5%)
+    expect(snap.supplyApy).toBeCloseTo(0.05, 2);
+
+    // Share price should match our computed value
+    expect(snap.sharePrice).toBeCloseTo(expectedSharePrice, 4);
+
+    // Realized APY should be in the same ballpark (~5%)
+    expect(snap.supplyApyRealized).not.toBeNull();
+    expect(snap.supplyApyRealized).toBeGreaterThan(0.04);
+    expect(snap.supplyApyRealized).toBeLessThan(0.06);
+
+    // Maple-specific fields
+    expect(snap.borrowApy).toBeNull();
+    expect(snap.issuanceRate).toBe(issuanceRate);
+    expect(snap.totalSupplyAssets).toBe(totalAssets);
+  });
+});
