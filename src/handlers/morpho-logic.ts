@@ -5,9 +5,7 @@ import { isStablecoin } from "../../config/stablecoins.js";
 import { CHAIN_ID } from "../../config/addresses.js";
 import { morphoBorrowApy, morphoSupplyApy } from "../lib/apy.js";
 import { morphoMarketId, snapshotId } from "../lib/market-id.js";
-import type { AaveDb, MarketRow, SnapshotRow } from "./aave-logic.js";
-
-export type { MarketRow, SnapshotRow };
+import type { AaveDb } from "./aave-logic.js";
 
 export type MorphoDb = AaveDb & {
   readMarketState(

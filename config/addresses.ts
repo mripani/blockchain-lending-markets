@@ -6,7 +6,6 @@ export const CHAIN_ID = 1;
 
 export const AAVE_V3 = {
   POOL: "0x87870Bca3F3fD6335C3F4ce8392D69350B4fA4E2",
-  POOL_DATA_PROVIDER: "0x41393e5e337606dc3821075Af65AeE84D7688CBD",
 } as const;
 
 export const MORPHO_BLUE = {

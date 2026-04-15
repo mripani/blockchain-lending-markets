@@ -11,8 +11,6 @@
 //      block at which the pool was deployed (startBlock).
 //   4. Redeploy the indexer.
 
-import type { Stablecoin } from "./stablecoins.js";
-
 export type MaplePool = {
   name: string;
   pool: `0x${string}`;        // ERC4626-like Pool contract
@@ -98,13 +96,3 @@ export const MAPLE_POOLS: readonly MaplePool[] = [
     startBlock: 18_778_956, // 2023-12-13
   },
 ];
-
-export function maplePoolByAddress(address: string): MaplePool | undefined {
-  const lower = address.toLowerCase();
-  return MAPLE_POOLS.find(
-    (p) =>
-      p.pool.toLowerCase() === lower ||
-      p.poolManager.toLowerCase() === lower ||
-      p.loanManager.toLowerCase() === lower,
-  );
-}

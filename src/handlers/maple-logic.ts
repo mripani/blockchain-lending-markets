@@ -5,10 +5,8 @@ import { isStablecoin } from "../../config/stablecoins.js";
 import { CHAIN_ID } from "../../config/addresses.js";
 import { mapleProjectedApy, mapleRealizedApy } from "../lib/apy.js";
 import { mapleMarketId, snapshotId } from "../lib/market-id.js";
-import type { AaveDb, MarketRow, SnapshotRow } from "./aave-logic.js";
+import type { AaveDb } from "./aave-logic.js";
 import type { MaplePool } from "../../config/maple-pools.js";
-
-export type { MarketRow, SnapshotRow };
 
 /**
  * MapleDb extends the shared AaveDb with three Maple-specific methods:

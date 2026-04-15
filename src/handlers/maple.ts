@@ -7,7 +7,7 @@ import { ponder } from "ponder:registry";
 import { market, apySnapshot, maplePoolState } from "ponder:schema";
 import { MaplePoolAbi } from "../../abis/MaplePool.js";
 import { MapleLoanManagerAbi } from "../../abis/MapleLoanManager.js";
-import { MAPLE_POOLS, maplePoolByAddress } from "../../config/maple-pools.js";
+import { MAPLE_POOLS } from "../../config/maple-pools.js";
 import {
   seedMaplePools,
   handleMapleSnapshot,
