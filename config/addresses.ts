@@ -12,7 +12,3 @@ export const AAVE_V3 = {
 export const MORPHO_BLUE = {
   SINGLETON: "0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb",
 } as const;
-
-export const MAPLE = {
-  GLOBALS: "0x804a6F5F667170F545Bf14e5DDB48C70B788390C",
-} as const;
